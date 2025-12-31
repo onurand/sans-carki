@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern Şans Çarkı</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap');
+
+        body {
+            font-family: 'Poppins', sans-serif;
+            background: linear-gradient(135deg, #1a1c2c, #4a192c);
+            color: #fff;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .container {
+            display: flex;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 2rem;
+            border-radius: 20px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            gap: 40px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        /* Sol Panel (Giriş Alanı) */
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            min-width: 250px;
+        }
+
+        h2 { margin: 0 0 10px 0; color: #ffeb3b; }
+        
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            border-radius: 10px;
+            border: none;
+            background: rgba(0, 0, 0, 0.3);
+            color: #fff;
+            resize: none;
+            font-family: inherit;
+        }
+
+        textarea:focus { outline: 2px solid #ffeb3b; }
+
+        button {
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: transform 0.2s, background 0.2s;
+        }
+
+        .btn-update { background: #3498db; color: white; }
+        .btn-spin { 
+            background: #e74c3c; 
+            color: white; 
+            font-size: 1.2rem;
+            margin-top: 10px;
+            box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4);
+        }
+
+        button:active { transform: scale(0.95); }
+        button:hover { filter: brightness(1.1); }
+
+        /* Sağ Panel (Çark) */
+        .wheel-container {
+            position: relative;
+            width: 400px;
+            height: 400px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            border-radius: 50%;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            transition: transform 4s cubic-bezier(0.17, 0.67, 0.12, 0.99); /* Gerçekçi yavaşlama */
+        }
+
+        /* Gösterge Oku */
+        .arrow {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0; 
+            height: 0; 
+            border-left: 20px solid transparent;
+            border-right: 20px solid transparent;
+            border-top: 30px solid #fff;
+            z-index: 10;
+            filter: drop-shadow(0 4px 4px rgba(0,0,0,0.3));
+        }
+
+        /* Sonuç Popup */
+        .result-modal {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+            z-index: 100;
+        }
+
+        .result-modal.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .result-box {
+            background: white;
+            color: #333;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .result-box h3 { margin: 0; color: #888; font-size: 1rem; }
+        .result-box h1 { margin: 10px 0; font-size: 2.5rem; color: #e74c3c; }
+
+        @keyframes popIn {
+            from { transform: scale(0.5); }
+            to { transform: scale(1); }
+        }
+
+        @media (max-width: 768px) {
+            .container { flex-direction: column-reverse; align-items: center; }
+            .wheel-container { width: 300px; height: 300px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="controls">
+        <h2>Seçenekler</h2>
+        <small>Her satıra bir isim yazın:</small>
+        <textarea id="itemsInput">
+Hamburger
+Pizza
+Lahmacun
+Sushi
+Kebap
+Makarna
+Salata</textarea>
+        <button class="btn-update" onclick="drawWheel()">Çarkı Güncelle</button>
+        <button class="btn-spin" onclick="spinWheel()">ÇEVİR!</button>
+    </div>
+
+    <div class="wheel-container">
+        <div class="arrow"></div>
+        <canvas id="canvas" width="400" height="400"></canvas>
+    </div>
+</div>
+
+<div class="result-modal" id="resultModal" onclick="closeModal()">
+    <div class="result-box">
+        <h3>Kazanan:</h3>
+        <h1 id="winnerName">Sonuç</h1>
+        <small>(Kapatmak için tıklayın)</small>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const itemsInput = document.getElementById('itemsInput');
+    const modal = document.getElementById('resultModal');
+    const winnerText = document.getElementById('winnerName');
+
+    let items = [];
+    let currentRotation = 0;
+    let isSpinning = false;
+    
+    // Canlı renk paleti
+    const colors = [
+        '#FF5733', '#33FF57', '#3357FF', '#FF33A1', '#FFC300', 
+        '#DAF7A6', '#581845', '#900C3F', '#C70039', '#FF8D1A',
+        '#00CED1', '#9370DB', '#3CB371', '#FF4500'
+    ];
+
+    function getItems() {
+        return itemsInput.value.split('\n').filter(item => item.trim() !== '');
+    }
+
+    function drawWheel() {
+        items = getItems();
+        if (items.length === 0) return;
+
+        const arc = 2 * Math.PI / items.length;
+        const radius = canvas.width / 2;
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // Dilimleri çiz
+        for (let i = 0; i < items.length; i++) {
+            const angle = i * arc - Math.PI / 2; // Başlangıcı tepe noktasına al (-90 derece)
+
+            ctx.beginPath();
+            ctx.fillStyle = colors[i % colors.length];
+            ctx.moveTo(radius, radius);
+            ctx.arc(radius, radius, radius, angle, angle + arc);
+            ctx.lineTo(radius, radius);
+            ctx.fill();
+
+            // Yazıları ekle
+            ctx.save();
+            ctx.translate(radius, radius);
+            ctx.rotate(angle + arc / 2);
+            ctx.textAlign = "right";
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 16px Poppins";
+            ctx.fillText(items[i], radius - 20, 5); // Yazı konumu
+            ctx.restore();
+        }
+
+        // Merkezdeki beyaz daire (göbek)
+        ctx.beginPath();
+        ctx.arc(radius, radius, 30, 0, 2 * Math.PI);
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+        ctx.strokeStyle = "#ddd";
+        ctx.lineWidth = 5;
+        ctx.stroke();
+    }
+
+    function spinWheel() {
+        if (isSpinning) return;
+        if (items.length === 0) {
+            alert("Lütfen önce seçenekleri girin!");
+            return;
+        }
+
+        isSpinning = true;
+        
+        // Rastgele bir dönüş açısı belirle (en az 5 tam tur + rastgelelik)
+        const randomSpin = Math.floor(Math.random() * 360);
+        const totalSpin = 360 * 5 + randomSpin; // En az 5 tur dönecek
+        
+        currentRotation += totalSpin;
+        
+        // CSS ile döndür
+        canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+        // Dönüş bittiğinde sonucu hesapla
+        setTimeout(() => {
+            isSpinning = false;
+            calculateWinner(currentRotation);
+        }, 4000); // 4 saniye CSS transition süresiyle aynı olmalı
+    }
+
+    function calculateWinner(rotation) {
+        const itemAngle = 360 / items.length;
+        
+        // CSS dönüşünü normalize et (0-360 arası)
+        // Ok üstte olduğu için (270 derece veya -90 canvas çizimi), hesaplamayı tersine çevirmemiz lazım.
+        // Canvas saat yönünde döndü, bu yüzden ok aslında saat yönünün tersine hareket etmiş gibi olur.
+        
+        const normalizedRotation = rotation % 360;
+        const pointerAngle = (360 - normalizedRotation) % 360; // Okun gösterdiği "sanal" açı
+        
+        // Hangi dilime denk geldiğini bul
+        const winnerIndex = Math.floor(pointerAngle / itemAngle);
+        
+        // Sonucu göster
+        winnerText.innerText = items[winnerIndex];
+        modal.classList.add('active');
+        
+        // Konfeti efekti (basit versiyon)
+        createConfetti();
+    }
+
+    function closeModal() {
+        modal.classList.remove('active');
+    }
+
+    // Basit konfeti efekti (Canvas üzerinde değil, ekranın önünde)
+    function createConfetti() {
+        // Bu kısım sadece görsel şölen için, istenirse daha kompleks kütüphaneler eklenebilir.
+        // Şimdilik sadece modal açılıyor.
+    }
+
+    // İlk açılışta çarkı çiz
+    drawWheel();
+</script>
+
+</body>
+</html>
